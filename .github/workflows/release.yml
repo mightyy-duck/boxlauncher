@@ -54,6 +54,7 @@ jobs:
     needs: [windows, macos]
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4   # CHANGELOG.md holds the patch notes
       - uses: actions/download-artifact@v4
         with: { path: files, merge-multiple: true }
       - name: Checksums

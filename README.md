@@ -16,6 +16,15 @@ A small native app (Rust + egui, no web view), like the ArtCraft Launcher it is 
 
 Built in (`catalog.json`). Put your own `~/.boxlauncher/catalog.json` to replace it: id, name, tagline, accent colour, `repo` (`owner/name`), `platforms`, `mac_app`, `win_exe`.
 
+## The apps (git submodules)
+
+`apps/` holds every app of the suite as a git submodule: PaperBox, LinkedBox, the LinkedBox phone app, DriveBox and NodeBox. Each app keeps its own repository, history and releases (the launcher still installs from each app's GitHub release); this repo only pins which commit of each belongs to the suite.
+
+    git clone --recurse-submodules https://github.com/mightyy-duck/boxlauncher.git    # all apps
+    scripts/update-apps.sh                                                            # move every app to its newest main, then commit the new pointers
+
+PaperBox, LinkedBox and the LinkedBox phone app are private repositories: their folders stay empty unless your GitHub account can read them. Release builds do not fetch submodules.
+
 ## Build
 
     cargo run                      # window

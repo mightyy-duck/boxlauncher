@@ -1,0 +1,15 @@
+[submodule "apps/paperbox"]
+	path = apps/paperbox
+	url = https://github.com/mightyy-duck/paperbox.git
+[submodule "apps/linkedbox"]
+	path = apps/linkedbox
+	url = https://github.com/mightyy-duck/linkedbox.git
+[submodule "apps/linkedbox-app"]
+	path = apps/linkedbox-app
+	url = https://github.com/mightyy-duck/linkedbox-app.git
+[submodule "apps/drivebox"]
+	path = apps/drivebox
+	url = https://github.com/mightyy-duck/drivebox.git
+[submodule "apps/nodebox"]
+	path = apps/nodebox
+	url = https://github.com/mightyy-duck/nodebox.git

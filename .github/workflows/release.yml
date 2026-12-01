@@ -66,4 +66,9 @@ jobs:
       - name: Release (tags only)
         if: startsWith(github.ref, 'refs/tags/v')
         env: { GH_TOKEN: '${{ github.token }}' }
-        run: gh release create "$GITHUB_REF_NAME" files/* --repo "$GITHUB_REPOSITORY" --generate-notes
+        run: |
+          V="${GITHUB_REF_NAME#v}"
+          # patch notes = this version's section of CHANGELOG.md (shown in Box Launcher before an update)
+          awk -v v="$V" '/^## /{p=($2==v)} p' CHANGELOG.md | sed '1d' > notes.md
+          [ -s notes.md ] || { echo "No CHANGELOG.md section for $V" >&2; exit 1; }
+          gh release create "$GITHUB_REF_NAME" files/* --repo "$GITHUB_REPOSITORY" --title "Box Launcher $V" --notes-file notes.md

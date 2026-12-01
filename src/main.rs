@@ -456,6 +456,15 @@ fn card(ui: &mut egui::Ui, i: usize, r: &Row, slot: egui::Rect, dark: bool, tex:
             _ => match &r.fetch { Fetch::Loading => "Checking for updates…".to_string(), Fetch::Err(_) if locked => "Locked: enter a license code to unlock this app".to_string(), Fetch::Err(e) => e.clone(), _ => String::new() },
         } };
         if !line1.is_empty() { ui.label(RichText::new(line1).size(12.5).color(if phone_line.is_none() && matches!(r.fetch, Fetch::Err(_)) && inst.is_none() { Color32::from_rgb(255, 120, 140) } else { dim })); }
+        if r.status() == Status::Update {
+            if let Fetch::Ok(x) = &r.fetch {
+                let brief = github::notes_brief(x);
+                ui.label(RichText::new(format!("What's new in {}", x.tag_name)).size(12.5).strong().color(accent(&r.app)));
+                if brief.is_empty() { ui.label(RichText::new("No patch notes were written for this release.").size(12.0).color(dim)); }
+                for l in brief { ui.label(RichText::new(format!("•  {}", if l.chars().count() > 70 { format!("{}…", l.chars().take(69).collect::<String>()) } else { l })).size(12.0).color(dim)); }
+                if ui.link(RichText::new("Read all patch notes").size(12.0)).clicked() { acts.push(Act::Details(i)); }
+            }
+        }
         if let Some(j) = &r.job { ui.add(egui::ProgressBar::new(j.frac).text(j.text.clone()).fill(accent(&r.app))); }
         if let Some((bad, n)) = &r.notice { ui.label(RichText::new(n).size(12.5).color(if *bad { Color32::from_rgb(255, 120, 140) } else { Color32::from_rgb(76, 217, 163) })); }
         else if let Some(n) = &r.app.note { if matches!(r.status(), Status::NotPublished | Status::OtherOs | Status::Problem | Status::Android) { ui.label(RichText::new(n).size(12.0).color(dim)); } }
@@ -509,7 +518,7 @@ impl eframe::App for App {
                         SelfUp::Available(rel) => {
                             ui.label(RichText::new(format!("Box Launcher {} is available (you have v{}).", rel.tag_name, env!("CARGO_PKG_VERSION"))).strong());
                             if ui.add(primary("Update and restart", pal_accent())).clicked() { acts.push(Act::SelfUpdate); }
-                            if ui.button("What's new").clicked() { ctx.open_url(egui::OpenUrl::new_tab(format!("https://github.com/{}/releases/tag/{}", selfupdate::REPO, rel.tag_name))); }
+                            if ui.button("What's new").on_hover_text(github::notes_since(rel, Some(env!("CARGO_PKG_VERSION")))).clicked() { ctx.open_url(egui::OpenUrl::new_tab(format!("https://github.com/{}/releases/tag/{}", selfupdate::REPO, rel.tag_name))); }
                         }
                         SelfUp::Working(f, t) => { ui.spinner(); ui.add(egui::ProgressBar::new(*f).text(format!("Updating Box Launcher: {t}")).desired_width(420.0).fill(pal_accent())); }
                         SelfUp::Failed(e) => {
@@ -626,6 +635,16 @@ impl eframe::App for App {
                     if let Some(rp) = &repo { if ui.button("View on GitHub").clicked() { ctx.open_url(egui::OpenUrl::new_tab(format!("https://github.com/{rp}"))); } }
                 });
                 ui.separator();
+                if let Fetch::Ok(x) = &r.fetch {
+                    let inst = r.found.as_ref().and_then(|f| f.version.clone());
+                    let notes = github::notes_since(x, inst.as_deref());
+                    if !notes.is_empty() && r.app.repo.is_some() {
+                        egui::CollapsingHeader::new(RichText::new(if r.status() == Status::Update { format!("What's new: update from {} to {}", inst.clone().unwrap_or_default(), x.tag_name) } else { format!("Patch notes {}", x.tag_name) }).strong()).default_open(r.status() == Status::Update).show(ui, |ui| {
+                            egui::ScrollArea::vertical().id_salt("notes").max_height(220.0).auto_shrink([false, true]).show(ui, |ui| { egui_commonmark::CommonMarkViewer::new().show(ui, md, &notes); });
+                        });
+                        ui.separator();
+                    }
+                }
                 match readme {
                     Some(Ok(text)) => { egui::ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| { egui_commonmark::CommonMarkViewer::new().show(ui, md, &text); }); }
                     Some(Err(e)) => { let e = &e; ui.label(RichText::new(if github::is_locked(e) { "This app is private: enter a license code in Settings to read its README.".to_string() } else { e.clone() }).color(Color32::from_rgb(255, 120, 140))); if github::is_locked(e) && ui.button("Enter license code").clicked() { acts.push(Act::Settings); } }

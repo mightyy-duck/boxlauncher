@@ -19,7 +19,13 @@ pub struct Release {
     pub draft: bool,
     #[serde(default)]
     pub prerelease: bool,
+    /// the patch notes the author wrote for this release (markdown)
+    #[serde(default)]
+    pub body: Option<String>,
     pub assets: Vec<Asset>,
+    /// (tag, notes) of the newest releases, newest first: set by `latest`, so the notes of skipped versions can be shown too
+    #[serde(skip)]
+    pub history: Vec<(String, String)>,
 }
 
 /// true when the answer means "this app is private and needs a license code"
@@ -36,7 +42,10 @@ pub fn latest(repo: &str, token: Option<&str>) -> Result<Release, String> {
     match rq.call() {
         Ok(r) => {
             let list: Vec<Release> = r.into_json().map_err(|e| format!("unreadable answer: {e}"))?;
-            list.into_iter().find(|x| !x.draft).ok_or_else(|| "no releases published yet".to_string())
+            let history: Vec<(String, String)> = list.iter().filter(|x| !x.draft).map(|x| (x.tag_name.clone(), x.body.clone().unwrap_or_default())).collect();
+            let mut rel = list.into_iter().find(|x| !x.draft).ok_or_else(|| "no releases published yet".to_string())?;
+            rel.history = history;
+            Ok(rel)
         }
         Err(ureq::Error::Status(404, _)) => Err(if token.is_some() { "repository not found: this license code cannot open it".into() } else { "not found: needs a license code (Settings)".into() }),
         Err(ureq::Error::Status(401, _)) => Err("the license code was refused".into()),
@@ -129,6 +138,22 @@ pub fn parse_version(s: &str) -> Option<semver::Version> {
     while p.len() < 3 { p.push("0"); }
     semver::Version::parse(&p[..3].join(".")).ok()
 }
+/// Patch notes a user has not seen yet: every release newer than `installed` (or just the newest when nothing is installed), newest first, as markdown.
+pub fn notes_since(r: &Release, installed: Option<&str>) -> String {
+    let mut out = String::new();
+    let hist: Vec<(String, String)> = if r.history.is_empty() { vec![(r.tag_name.clone(), r.body.clone().unwrap_or_default())] } else { r.history.clone() };
+    for (i, (tag, body)) in hist.iter().enumerate() {
+        let want = match installed { Some(v) => newer(tag, v), None => i == 0 };
+        if !want || out.matches("\n### ").count() >= 5 { continue; }
+        let body = body.trim();
+        out.push_str(&format!("\n### {}\n{}\n", tag, if body.is_empty() { "_No patch notes were written for this release._" } else { body }));
+    }
+    out.trim().to_string()
+}
+/// the first few lines of the newest notes, for the card
+pub fn notes_brief(r: &Release) -> Vec<String> {
+    r.body.clone().unwrap_or_default().lines().map(|l| l.trim().trim_start_matches(|c| c == '-' || c == '*' || c == '#' || c == ' ').trim().to_string()).filter(|l| !l.is_empty() && !l.to_lowercase().starts_with("full changelog") && !l.to_lowercase().starts_with("mac (apple") ).take(3).collect()
+}
 pub fn newer(latest: &str, installed: &str) -> bool {
     match (parse_version(latest), parse_version(installed)) { (Some(a), Some(b)) => a > b, _ => latest.trim_start_matches('v') != installed.trim_start_matches('v') }
 }
@@ -136,7 +161,17 @@ pub fn newer(latest: &str, installed: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    fn rel(names: &[&str]) -> Release { Release { tag_name: "v1".into(), published_at: None, draft: false, prerelease: false, assets: names.iter().map(|n| Asset { name: n.to_string(), size: 1, url: String::new() }).collect() } }
+    #[test]
+    fn patch_notes_cover_every_skipped_version() {
+        let mut r = Release { tag_name: "v0.3.0".into(), published_at: None, draft: false, prerelease: false, body: Some("c".into()), history: vec![("v0.3.0".into(), "- c".into()), ("v0.2.0".into(), "- b".into()), ("v0.1.0".into(), "- a".into())], assets: vec![] };
+        let n = notes_since(&r, Some("0.1.0"));
+        assert!(n.contains("v0.3.0") && n.contains("v0.2.0") && !n.contains("v0.1.0"));
+        assert!(n.find("v0.3.0") < n.find("v0.2.0"));
+        assert!(notes_since(&r, None).contains("v0.3.0") && !notes_since(&r, None).contains("v0.2.0"));
+        r.history.clear(); r.body = Some(String::new());
+        assert!(notes_since(&r, Some("0.1.0")).contains("No patch notes"));
+    }
+    fn rel(names: &[&str]) -> Release { Release { tag_name: "v1".into(), published_at: None, draft: false, prerelease: false, body: None, history: vec![], assets: names.iter().map(|n| Asset { name: n.to_string(), size: 1, url: String::new() }).collect() } }
     #[test]
     fn picks_the_right_installer() {
         let r = rel(&["DriveBox-1.0.2-x64.msi", "DriveBox-1.0.2-win-x64-portable.zip", "SHA256SUMS.txt"]);
